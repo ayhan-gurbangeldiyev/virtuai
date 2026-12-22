@@ -1,6 +1,6 @@
 # VirtuAI
 
-AI agents that spot a trend, plan the content, draft it and check it before a person approves it.
+A multi-agent LLM system that spots a trend, plans the content, drafts it and checks it before a person approves it.
 
 **[See how it works](https://ayhan-gurbangeldiyev.github.io/virtuai/)** · [Case study](https://ayhangurbangeldiyev.com/work/virtuai)
 
@@ -10,7 +10,7 @@ Built by a team of three as a capstone project at Bahçeşehir University, 2026.
 
 - A React interface and FastAPI backend for trend and content workflows
 - Sequential CrewAI agents for trend selection and content planning
-- Style-example retrieval using vector similarity and additional ranking signals
+- Style-aware RAG: past posts retrieved with pgvector similarity and additional ranking signals
 - Account-scoped agent memory with a semantic-recall integration
 - Draft review and a guarded Postiz integration for scheduling content
 - An MCP endpoint exposing selected application tools
