@@ -1,8 +1,10 @@
-# VirtuAI: TypeHype
+# VirtuAI
 
-VirtuAI is a Bahçeşehir University capstone project. TypeHype is the application developed within it. The project addresses the coordination of trend research, content planning, generation, review and publishing for a virtual persona.
+AI agents that spot a trend, plan the content, draft it and check it before a person approves it.
 
-Developed by a three-person team, the project combines agent workflows with a web application and publishing integrations. My contributions focused on service architecture and agent orchestration. See the [VirtuAI case study](https://ayhangurbangeldiyev.com/work/virtuai) for further context.
+**[See how it works](https://ayhan-gurbangeldiyev.github.io/virtuai/)** · [Case study](https://ayhangurbangeldiyev.com/work/virtuai)
+
+Built by a team of three as a capstone project at Bahçeşehir University, 2026. I designed the service architecture and built the agent orchestration. The app inside the project is called TypeHype.
 
 ## Capabilities
 
@@ -70,7 +72,11 @@ Review the [backend environment example](backend/.env.example), [frontend enviro
 
 Test code is available in [`backend/tests/`](backend/tests/), [`hype_crew/tests/`](hype_crew/tests/) and [`hype_exec/tests/`](hype_exec/tests/). The [faithfulness CI workflow](.github/workflows/faithfulness-ci.yml) defines a structural check and a separate benchmark. The benchmark requires external model access and can be skipped when credentials are unavailable. The repository also contains a [secret-scan workflow](.github/workflows/secret-scan.yml).
 
-These tests and workflows were not executed as part of this README update. Their presence does not establish model performance or current deployment status. A clean end-to-end installation, the full migration sequence and external integrations remain unverified. The repository calls the `match_hype_memory` database function, but its complete SQL definition was not found in the inspected migrations.
+Known limits:
+
+- A clean installation from scratch, the full migration sequence and the external integrations have not been verified.
+- The code calls a `match_hype_memory` database function whose SQL is missing from the migrations.
+- Passing tests do not show how well the models perform.
 
 ## Documentation and rights
 
