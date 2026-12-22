@@ -98,15 +98,18 @@ async def node_publish(state: CardState) -> dict:
     rid = state.get("run_id")
     persona = state.get("persona") or {}
     publish = bool(state.get("publish_enabled"))
-    status = "auto_scheduled" if publish else "pending_review"
     when = dt.datetime.fromisoformat(state["scheduled_at"])
     postiz_id = None
     _p0 = time.perf_counter()
     if publish:
         try:
-            postiz_id = publish_card_to_postiz(card=card, scheduled_at=when, persona=persona)
+            postiz_id = await publish_card_to_postiz(
+                card=card, scheduled_at=when, persona=persona,
+                news_source=state.get("news_source"))
         except Exception as e:  # noqa: BLE001
-            logger.warning(f"[lg-card] publish hata: {e}")
+            logger.warning(f"[lg-card] yayınlanmadı, onaya bırakıldı: {e}")
+    # Yalnız gerçekten zamanlandıysa auto_scheduled; aksi halde operatör onayı bekler.
+    status = "auto_scheduled" if postiz_id else "pending_review"
     publish_ms = int((time.perf_counter() - _p0) * 1000)
     write_card_drafts(
         account_id=state["account_id"], persona=persona, card=card,

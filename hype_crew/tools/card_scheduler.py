@@ -20,6 +20,11 @@ from loguru import logger
 
 from callbacks.supabase_logger import finalize_run, init_run, log_stage
 from .dictionary_card import generate_dictionary_card
+from .guarded_postiz import (
+    GuardedPostizClient,
+    GuardedPublishRefused,
+    assert_publishable,
+)
 from .question_card import generate_question_card
 from .supabase_client import make_supabase
 from .text_card_render import render_and_store_text_card
@@ -66,24 +71,44 @@ def cards_publish_enabled() -> bool:
         return False
 
 
-def publish_card_to_postiz(card: dict, scheduled_at: dt.datetime, persona: dict) -> Optional[str]:
+async def publish_card_to_postiz(card: dict, scheduled_at: dt.datetime, persona: dict,
+                                 news_source: Optional[str] = None) -> Optional[str]:
     """Kartı 3 platforma (ig/tw/li) Postiz'e zamanla. Görsel bir kez upload, tek
-    schedule_posts çağrısı. youtube/devto YOK. Postiz group/post id döndürür."""
-    from .postiz_client import PlatformPost, PostizClient
+    schedule_posts çağrısı. youtube/devto YOK. Postiz group/post id döndürür.
+
+    Diğer tüm yayınlar gibi faithfulness gate'inden geçer. PASS yoksa (kaynak metni
+    olmayan evergreen kartlar dahil) GuardedPublishRefused fırlatır; çağıran kartı
+    pending_review'da bırakmalı."""
+    from .postiz_client import PlatformPost
     owner = persona.get("owner_user_id")
-    client = PostizClient()
-    media = [client.upload_image_url(card["image_url"])]
-    posts: list = []
+    targets: list[tuple[str, str]] = []
     for plat in CARD_PLATFORMS:
         integ = _integration_id(owner, plat)
         if not integ:
             logger.warning(f"[card-sched] {plat} integration yok, atlandı")
             continue
-        posts.append(PlatformPost(integration_id=integ, provider=plat,
-                                  content=card["caption"], media=media))
-    if not posts:
+        targets.append((plat, integ))
+    if not targets:
         return None
-    resp = client.schedule_posts(posts, scheduled_at)
+
+    outcome = await assert_publishable(
+        draft_text=card["caption"],
+        source_raw_content=news_source or "",
+        path="card_auto",
+        draft_id=f"card-{card['kind']}-{int(scheduled_at.timestamp())}",
+    )
+    if outcome.is_block:
+        raise GuardedPublishRefused(
+            f"card gate verdict={outcome.verdict}: {outcome.reasoning}")
+
+    client = GuardedPostizClient()
+    media = [client.upload_image_url(card["image_url"])]
+    posts = [PlatformPost(integration_id=integ, provider=plat,
+                          content=card["caption"], media=media)
+             for plat, integ in targets]
+    # Metin tüm platformlarda aynı → aynı imzalı onay her post için geçerli.
+    resp = client.schedule_posts(posts, scheduled_at,
+                                 gate_outcomes=[outcome] * len(posts))
 
     def _first_id(obj):  # Postiz yanıtı dict/list/iç-içe olabilir — ilk id'yi bul
         if isinstance(obj, dict):
@@ -434,8 +459,13 @@ async def _run_card_batch(account_id, persona, *, source, kinds, times, trend_id
             _MAX = 3
             for _att in range(1, _MAX + 1):
                 try:
-                    postiz_id = publisher(card=card, scheduled_at=when, persona=persona)
-                    publish_ok = True
+                    postiz_id = await publisher(card=card, scheduled_at=when, persona=persona,
+                                                news_source=news_source)
+                    publish_ok = postiz_id is not None   # None = bağlı platform yok
+                    break
+                except GuardedPublishRefused as e:
+                    # Kalıcı karar, tekrar denemek sonucu değiştirmez → operatör onayına.
+                    logger.info(f"[card-sched] onaya bırakıldı kind={kind}: {e}")
                     break
                 except Exception as e:  # noqa: BLE001
                     logger.warning(f"[card-sched] publish hata deneme {_att}/{_MAX} kind={kind}: {e}")

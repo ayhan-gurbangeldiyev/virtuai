@@ -32,7 +32,7 @@ silently bypassed the faithfulness gate.
 """
 from __future__ import annotations
 
-import re
+import ast
 from pathlib import Path
 
 try:
@@ -93,14 +93,26 @@ SKIP_PREFIX_FRAGMENTS = (
 )
 
 
-# Patterns
-_BASE_IMPORT_RE = re.compile(
-    r"from\s+tools\.postiz_client\s+import\s+[^\n]*\bPostizClient\b"
-)
-_GUARDED_IMPORT_RE = re.compile(
-    r"from\s+tools\.guarded_postiz\s+import\b"
-)
-_SCHEDULE_CALL_RE = re.compile(r"(?<!super\(\))\.schedule_posts\s*\(")
+def _imports(tree: ast.AST, module: str, name: str | None = None) -> list[int]:
+    """Lines that import from tools.<module>, absolute (`tools.x`) or relative
+    (`.x`), optionally only when `name` is among the imported names."""
+    return [
+        node.lineno for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and (node.module or "").split(".")[-1] == module
+        and (name is None or any(a.name == name for a in node.names))
+    ]
+
+
+def _schedule_calls(tree: ast.AST) -> list[int]:
+    """Lines with a real `<obj>.schedule_posts(...)` call. Working on the
+    syntax tree keeps docstrings, comments and messages from matching."""
+    return [
+        node.lineno for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "schedule_posts"
+    ]
 
 
 def _iter_py_files() -> list[Path]:
@@ -114,13 +126,13 @@ def _iter_py_files() -> list[Path]:
 
 
 def _file_state(path: Path) -> dict:
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return {"imports_base_only": False, "imports_guarded": False, "lines": []}
+    # A file that cannot be parsed must fail the build, not slip through.
+    text = path.read_text(encoding="utf-8", errors="replace")
+    tree = ast.parse(text, filename=str(path))
     return {
-        "imports_base_only": bool(_BASE_IMPORT_RE.search(text)),
-        "imports_guarded": bool(_GUARDED_IMPORT_RE.search(text)),
+        "base_imports": _imports(tree, "postiz_client", "PostizClient"),
+        "imports_guarded": bool(_imports(tree, "guarded_postiz")),
+        "schedule_calls": _schedule_calls(tree),
         "lines": text.splitlines(),
     }
 
@@ -135,12 +147,9 @@ def test_no_base_postiz_import_without_guarded():
         if rel in ALLOWLIST_FILES:
             continue
         state = _file_state(path)
-        if state["imports_base_only"] and not state["imports_guarded"]:
-            for i, line in enumerate(state["lines"], 1):
-                if line.lstrip().startswith("#"):
-                    continue
-                if _BASE_IMPORT_RE.search(line):
-                    bad.append((rel, i, line.strip()))
+        if not state["imports_guarded"]:
+            for i in state["base_imports"]:
+                bad.append((rel, i, state["lines"][i - 1].strip()))
     if bad:
         lines = [
             "Direct import of PostizClient outside the guarded wrapper.",
@@ -163,14 +172,9 @@ def test_no_schedule_posts_call_outside_guarded_files():
         if rel in ALLOWLIST_FILES:
             continue
         state = _file_state(path)
-        if not state["lines"]:
-            continue
-        for i, line in enumerate(state["lines"], 1):
-            if line.lstrip().startswith("#"):
-                continue
-            if _SCHEDULE_CALL_RE.search(line):
-                if not state["imports_guarded"]:
-                    bad.append((rel, i, line.strip()))
+        if not state["imports_guarded"]:
+            for i in state["schedule_calls"]:
+                bad.append((rel, i, state["lines"][i - 1].strip()))
     if bad:
         lines = [
             "Found .schedule_posts() in a file that does NOT import the",
